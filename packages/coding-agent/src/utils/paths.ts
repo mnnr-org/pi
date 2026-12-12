@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 import { spawnProcessSync } from "./child-process.ts";
 
@@ -50,6 +50,46 @@ export function getCwdRelativePath(filePath: string, cwd: string): string | unde
 		(relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath));
 
 	return isInsideCwd ? relativePath || "." : undefined;
+}
+
+/**
+ * Read a UTF-8 file only if its real path is a regular file inside `rootDir`.
+ * Throws when the file, through symlinks or otherwise, resolves outside `rootDir`,
+ * or when the opened file is not the one that passed the check.
+ */
+export function readFileInsideDir(filePath: string, rootDir: string): string {
+	const realRoot = realpathSync(rootDir);
+	const realFile = realpathSync(filePath);
+	if (getCwdRelativePath(realFile, realRoot) === undefined) {
+		throw new Error(`${filePath} resolves outside ${rootDir}`);
+	}
+	// O_NOFOLLOW is undefined on Windows; there the identity checks below still apply.
+	const fd = openSync(realFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+	try {
+		const opened = fstatSync(fd);
+		if (!opened.isFile()) {
+			throw new Error(`${filePath} is not a regular file`);
+		}
+		let openedPath: string | undefined;
+		try {
+			openedPath = readlinkSync(`/proc/self/fd/${fd}`);
+		} catch {
+			openedPath = undefined;
+		}
+		if (openedPath !== undefined) {
+			if (getCwdRelativePath(openedPath, realRoot) === undefined) {
+				throw new Error(`${filePath} resolves outside ${rootDir}`);
+			}
+		} else {
+			const current = statSync(realFile);
+			if (realpathSync(realFile) !== realFile || current.dev !== opened.dev || current.ino !== opened.ino) {
+				throw new Error(`${filePath} changed while it was being opened`);
+			}
+		}
+		return readFileSync(fd, "utf-8");
+	} finally {
+		closeSync(fd);
+	}
 }
 
 export function formatPathRelativeToCwdOrAbsolute(filePath: string, cwd: string): string {
