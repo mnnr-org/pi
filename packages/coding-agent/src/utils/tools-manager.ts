@@ -1,14 +1,12 @@
 import chalk from "chalk";
 import { type SpawnSyncReturns, spawnSync } from "child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
+import { createHash } from "crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "fs";
 import { arch, platform } from "os";
 import { join } from "path";
-import { Readable } from "stream";
-import { pipeline } from "stream/promises";
 import { APP_NAME, getBinDir } from "../config.ts";
 
 const TOOLS_DIR = getBinDir();
-const NETWORK_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 function isOfflineModeEnabled(): boolean {
@@ -17,14 +15,25 @@ function isOfflineModeEnabled(): boolean {
 	return value === "1" || value.toLowerCase() === "true" || value.toLowerCase() === "yes";
 }
 
+interface ToolAsset {
+	version: string;
+	name: string;
+	sha256: string;
+}
+
 interface ToolConfig {
 	name: string;
 	repo: string; // GitHub repo (e.g., "sharkdp/fd")
 	binaryName: string; // Name of the binary inside the archive
 	systemBinaryNames?: string[]; // Alternative system command names to try before downloading
 	tagPrefix: string; // Prefix for tags (e.g., "v" for v1.0.0, "" for 1.0.0)
-	getAssetName: (version: string, plat: string, architecture: string) => string | null;
+	// Pinned release archives keyed by `${platform}-${arch}`. Downloads are only
+	// executed when their SHA-256 matches the digest recorded here.
+	assets: Record<string, ToolAsset>;
 }
+
+const FD_VERSION = "10.5.2";
+const RG_VERSION = "16.0.0";
 
 const TOOLS: Record<string, ToolConfig> = {
 	fd: {
@@ -33,18 +42,37 @@ const TOOLS: Record<string, ToolConfig> = {
 		binaryName: "fd",
 		systemBinaryNames: ["fd", "fdfind"],
 		tagPrefix: "v",
-		getAssetName: (version, plat, architecture) => {
-			if (plat === "darwin") {
-				const archStr = architecture === "arm64" ? "aarch64" : "x86_64";
-				return `fd-v${version}-${archStr}-apple-darwin.tar.gz`;
-			} else if (plat === "linux") {
-				const archStr = architecture === "arm64" ? "aarch64" : "x86_64";
-				return `fd-v${version}-${archStr}-unknown-linux-gnu.tar.gz`;
-			} else if (plat === "win32") {
-				const archStr = architecture === "arm64" ? "aarch64" : "x86_64";
-				return `fd-v${version}-${archStr}-pc-windows-msvc.zip`;
-			}
-			return null;
+		assets: {
+			"darwin-arm64": {
+				version: FD_VERSION,
+				name: `fd-v${FD_VERSION}-aarch64-apple-darwin.tar.gz`,
+				sha256: "81bf98a16d3d7230e4a9123fcede243d71ea31a577113476ed43f1cdf4773162",
+			},
+			"darwin-x64": {
+				version: "10.3.0",
+				name: "fd-v10.3.0-x86_64-apple-darwin.tar.gz",
+				sha256: "50d30f13fe3d5914b14c4fff5abcbd4d0cdab4b855970a6956f4f006c17117a3",
+			},
+			"linux-arm64": {
+				version: FD_VERSION,
+				name: `fd-v${FD_VERSION}-aarch64-unknown-linux-gnu.tar.gz`,
+				sha256: "4b144f38bd7352cd4c95020b58e8e575476e60edcdf1dc5e0733e3d01efba6dd",
+			},
+			"linux-x64": {
+				version: FD_VERSION,
+				name: `fd-v${FD_VERSION}-x86_64-unknown-linux-gnu.tar.gz`,
+				sha256: "985e24041e9ef6e9a38e9e088743405dde23d7220aa96740f091862167d9ff28",
+			},
+			"win32-arm64": {
+				version: FD_VERSION,
+				name: `fd-v${FD_VERSION}-aarch64-pc-windows-msvc.zip`,
+				sha256: "0ee570ad513e6e1909642dbd79bf7177cf3457652e912c27726582c0f49df86e",
+			},
+			"win32-x64": {
+				version: FD_VERSION,
+				name: `fd-v${FD_VERSION}-x86_64-pc-windows-msvc.zip`,
+				sha256: "7edac75ef96b7e9a01ebb251a21ee86ea365a09adcfb865f1ec3346a906153b6",
+			},
 		},
 	},
 	rg: {
@@ -52,20 +80,37 @@ const TOOLS: Record<string, ToolConfig> = {
 		repo: "BurntSushi/ripgrep",
 		binaryName: "rg",
 		tagPrefix: "",
-		getAssetName: (version, plat, architecture) => {
-			if (plat === "darwin") {
-				const archStr = architecture === "arm64" ? "aarch64" : "x86_64";
-				return `ripgrep-${version}-${archStr}-apple-darwin.tar.gz`;
-			} else if (plat === "linux") {
-				if (architecture === "arm64") {
-					return `ripgrep-${version}-aarch64-unknown-linux-gnu.tar.gz`;
-				}
-				return `ripgrep-${version}-x86_64-unknown-linux-musl.tar.gz`;
-			} else if (plat === "win32") {
-				const archStr = architecture === "arm64" ? "aarch64" : "x86_64";
-				return `ripgrep-${version}-${archStr}-pc-windows-msvc.zip`;
-			}
-			return null;
+		assets: {
+			"darwin-arm64": {
+				version: RG_VERSION,
+				name: `ripgrep-${RG_VERSION}-aarch64-apple-darwin.tar.gz`,
+				sha256: "5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1",
+			},
+			"darwin-x64": {
+				version: RG_VERSION,
+				name: `ripgrep-${RG_VERSION}-x86_64-apple-darwin.tar.gz`,
+				sha256: "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa",
+			},
+			"linux-arm64": {
+				version: RG_VERSION,
+				name: `ripgrep-${RG_VERSION}-aarch64-unknown-linux-gnu.tar.gz`,
+				sha256: "0b0bddcfaf42be1f3c56bf929d70defd1a2d96f2577aecbd7029a3734ddb4740",
+			},
+			"linux-x64": {
+				version: RG_VERSION,
+				name: `ripgrep-${RG_VERSION}-x86_64-unknown-linux-musl.tar.gz`,
+				sha256: "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0",
+			},
+			"win32-arm64": {
+				version: RG_VERSION,
+				name: `ripgrep-${RG_VERSION}-aarch64-pc-windows-msvc.zip`,
+				sha256: "3302ede09745d33ca2b287bf3c6434c54cb35c3b408a7d3a265939961add5a1a",
+			},
+			"win32-x64": {
+				version: RG_VERSION,
+				name: `ripgrep-${RG_VERSION}-x86_64-pc-windows-msvc.zip`,
+				sha256: "f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931",
+			},
 		},
 	},
 };
@@ -103,24 +148,10 @@ export function getToolPath(tool: "fd" | "rg"): string | null {
 	return null;
 }
 
-// Fetch latest release version from GitHub
-async function getLatestVersion(repo: string): Promise<string> {
-	const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-		headers: { "User-Agent": `${APP_NAME}-coding-agent` },
-		signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
-	});
-
-	if (!response.ok) {
-		throw new Error(`GitHub API error: ${response.status}`);
-	}
-
-	const data = (await response.json()) as { tag_name: string };
-	return data.tag_name.replace(/^v/, "");
-}
-
-// Download a file from URL
-async function downloadFile(url: string, dest: string): Promise<void> {
+// Download a release archive into memory and reject it unless it matches the pinned digest
+async function downloadVerifiedArchive(url: string, expectedSha256: string): Promise<Buffer> {
 	const response = await fetch(url, {
+		headers: { "User-Agent": `${APP_NAME}-coding-agent` },
 		signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
 	});
 
@@ -128,12 +159,12 @@ async function downloadFile(url: string, dest: string): Promise<void> {
 		throw new Error(`Failed to download: ${response.status}`);
 	}
 
-	if (!response.body) {
-		throw new Error("No response body");
+	const data = Buffer.from(await response.arrayBuffer());
+	const actualSha256 = createHash("sha256").update(data).digest("hex");
+	if (actualSha256 !== expectedSha256) {
+		throw new Error(`Checksum mismatch for ${url}: expected sha256 ${expectedSha256}, got ${actualSha256}`);
 	}
-
-	const fileStream = createWriteStream(dest);
-	await pipeline(Readable.fromWeb(response.body as any), fileStream);
+	return data;
 }
 
 function findBinaryRecursively(rootDir: string, binaryFileName: string): string | null {
@@ -245,38 +276,29 @@ async function downloadTool(tool: "fd" | "rg"): Promise<string> {
 	const plat = platform();
 	const architecture = arch();
 
-	// Get latest version
-	let version = await getLatestVersion(config.repo);
-	if (tool === "fd" && plat === "darwin" && architecture === "x64") {
-		version = "10.3.0";
-	}
-
-	// Get asset name for this platform
-	const assetName = config.getAssetName(version, plat, architecture);
-	if (!assetName) {
+	const asset = config.assets[`${plat}-${architecture}`];
+	if (!asset) {
 		throw new Error(`Unsupported platform: ${plat}/${architecture}`);
 	}
+	const assetName = asset.name;
 
-	// Create tools directory
+	const downloadUrl = `https://github.com/${config.repo}/releases/download/${config.tagPrefix}${asset.version}/${assetName}`;
+	const archiveData = await downloadVerifiedArchive(downloadUrl, asset.sha256);
+
 	mkdirSync(TOOLS_DIR, { recursive: true });
-
-	const downloadUrl = `https://github.com/${config.repo}/releases/download/${config.tagPrefix}${version}/${assetName}`;
-	const archivePath = join(TOOLS_DIR, assetName);
 	const binaryExt = plat === "win32" ? ".exe" : "";
 	const binaryPath = join(TOOLS_DIR, config.binaryName + binaryExt);
 
-	// Download
-	await downloadFile(downloadUrl, archivePath);
-
-	// Extract into a unique temp directory. fd and rg downloads can run concurrently
+	// Use a unique work directory. fd and rg downloads can run concurrently
 	// during startup, so sharing a fixed directory causes races.
-	const extractDir = join(
-		TOOLS_DIR,
-		`extract_tmp_${config.binaryName}_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
-	);
-	mkdirSync(extractDir, { recursive: true });
+	const workDir = mkdtempSync(join(TOOLS_DIR, `extract_tmp_${config.binaryName}_`));
+	const archivePath = join(workDir, assetName);
+	const extractDir = join(workDir, "extract");
 
 	try {
+		writeFileSync(archivePath, archiveData, { flag: "wx" });
+		mkdirSync(extractDir);
+
 		if (assetName.endsWith(".tar.gz")) {
 			extractTarGzArchive(archivePath, extractDir, assetName);
 		} else if (assetName.endsWith(".zip")) {
@@ -296,20 +318,17 @@ async function downloadTool(tool: "fd" | "rg"): Promise<string> {
 			extractedBinary = findBinaryRecursively(extractDir, binaryFileName) ?? undefined;
 		}
 
-		if (extractedBinary) {
-			renameSync(extractedBinary, binaryPath);
-		} else {
+		if (!extractedBinary) {
 			throw new Error(`Binary not found in archive: expected ${binaryFileName} under ${extractDir}`);
 		}
 
 		// Make executable (Unix only)
 		if (plat !== "win32") {
-			chmodSync(binaryPath, 0o755);
+			chmodSync(extractedBinary, 0o755);
 		}
+		renameSync(extractedBinary, binaryPath);
 	} finally {
-		// Cleanup
-		rmSync(archivePath, { force: true });
-		rmSync(extractDir, { recursive: true, force: true });
+		rmSync(workDir, { recursive: true, force: true });
 	}
 
 	return binaryPath;
