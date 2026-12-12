@@ -14,6 +14,7 @@
 
 - Fixed final bash tool cards to avoid rendering duplicate full-output truncation paths ([#4819](https://github.com/earendil-works/pi/issues/4819)).
 - Fixed bash tool truncation line counts to ignore the trailing newline as an extra output line ([#4818](https://github.com/earendil-works/pi/issues/4818)).
+- Fixed terminal escape sequences in assistant text, thinking, summaries, and skill blocks reaching the terminal in print mode and the interactive TUI; C1 control characters are now also stripped from tool output.
 
 ## [0.75.4] - 2026-05-20
 
