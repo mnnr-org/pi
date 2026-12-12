@@ -269,6 +269,17 @@ export function normalizeTerminalOutput(str: string): string {
 	return str.replace(THAI_LAO_AM_GLOBAL_REGEX, (char) => (char === "\u0e33" ? "\u0e4d\u0e32" : "\u0ecd\u0eb2"));
 }
 
+const CONTROL_CHARACTERS_REGEX = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+/**
+ * Remove C0 controls (except tab and newline), DEL, and C1 controls from untrusted text.
+ * ESC, BEL, and 8-bit CSI/OSC introducers would otherwise let the text emit its own
+ * terminal sequences (clipboard writes, title changes, cursor movement).
+ */
+export function stripControlCharacters(text: string): string {
+	return text.replace(CONTROL_CHARACTERS_REGEX, "");
+}
+
 /**
  * Extract ANSI escape sequences from a string at the given position.
  */

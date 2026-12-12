@@ -433,11 +433,28 @@ export function renderImage(
  * In terminals that do not support OSC 8, the escape sequences are ignored
  * and only the plain text is displayed.
  *
+ * A URL containing control characters (which could terminate the OSC 8 sequence
+ * and start another one) is not linked; the text is returned unchanged.
+ *
  * @param text - The visible text to display
  * @param url - The URL to link to
  */
 export function hyperlink(text: string, url: string): string {
+	if (HYPERLINK_URL_CONTROL_REGEX.test(url)) {
+		return text;
+	}
 	return `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
+}
+
+const HYPERLINK_URL_CONTROL_REGEX = /[\x00-\x1f\x7f-\x9f]/;
+const SAFE_HYPERLINK_URL_REGEX = /^(?:https?:\/\/|mailto:)[^\x00-\x20\x7f-\x9f]+$/i;
+
+/**
+ * Whether an untrusted URL may be turned into an OSC 8 hyperlink:
+ * http, https, or mailto only, with no whitespace or control characters.
+ */
+export function isSafeHyperlinkUrl(url: string): boolean {
+	return SAFE_HYPERLINK_URL_REGEX.test(url);
 }
 
 export function imageFallback(mimeType: string, dimensions?: ImageDimensions, filename?: string): string {
