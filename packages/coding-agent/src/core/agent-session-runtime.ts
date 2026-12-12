@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AgentSession } from "./agent-session.ts";
 import type { AgentSessionRuntimeDiagnostic, AgentSessionServices } from "./agent-session-services.ts";
@@ -6,7 +6,7 @@ import type { ReplacedSessionContext, SessionShutdownEvent, SessionStartEvent } 
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { CreateAgentSessionResult } from "./sdk.ts";
 import { assertSessionCwdExists } from "./session-cwd.ts";
-import { SessionManager } from "./session-manager.ts";
+import { createPrivateDir, SessionManager, writePrivateFile } from "./session-manager.ts";
 
 /**
  * Result returned by runtime creation.
@@ -344,7 +344,7 @@ export class AgentSessionRuntime {
 
 		const sessionDir = this.session.sessionManager.getSessionDir();
 		if (!existsSync(sessionDir)) {
-			mkdirSync(sessionDir, { recursive: true });
+			createPrivateDir(sessionDir);
 		}
 
 		const destinationPath = join(sessionDir, basename(resolvedPath));
@@ -355,7 +355,7 @@ export class AgentSessionRuntime {
 
 		const previousSessionFile = this.session.sessionFile;
 		if (resolve(destinationPath) !== resolvedPath) {
-			copyFileSync(resolvedPath, destinationPath);
+			writePrivateFile(destinationPath, readFileSync(resolvedPath), "w");
 		}
 
 		const sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
