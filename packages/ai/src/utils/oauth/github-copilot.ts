@@ -135,10 +135,30 @@ async function startDeviceFlow(domain: string): Promise<DeviceCodeResponse> {
 		throw new Error("Invalid device code response fields");
 	}
 
+	// The verification URL and user code come from the (possibly enterprise) server and are
+	// shown in the terminal and opened in a browser, so only accept a same-host https URL.
+	let parsedVerificationUri: URL;
+	try {
+		parsedVerificationUri = new URL(verificationUri);
+	} catch {
+		throw new Error("Invalid device code verification_uri");
+	}
+	if (
+		parsedVerificationUri.protocol !== "https:" ||
+		parsedVerificationUri.username !== "" ||
+		parsedVerificationUri.password !== "" ||
+		parsedVerificationUri.hostname !== domain.toLowerCase()
+	) {
+		throw new Error(`Device code verification_uri must be an https URL on ${domain}`);
+	}
+	if (!/^[A-Za-z0-9-]+$/.test(userCode)) {
+		throw new Error("Invalid device code user_code");
+	}
+
 	return {
 		device_code: deviceCode,
 		user_code: userCode,
-		verification_uri: verificationUri,
+		verification_uri: parsedVerificationUri.href,
 		interval,
 		expires_in: expiresIn,
 	};

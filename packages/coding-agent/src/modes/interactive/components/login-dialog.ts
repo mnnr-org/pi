@@ -1,9 +1,41 @@
 import { getOAuthProviders } from "@earendil-works/pi-ai/oauth";
 import { Container, type Focusable, getKeybindings, Input, Spacer, Text, type TUI } from "@earendil-works/pi-tui";
-import { exec } from "child_process";
+import { spawn } from "child_process";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint } from "./keybinding-hints.ts";
+
+function stripControlChars(text: string): string {
+	return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}
+
+/**
+ * Open an http(s) URL in the default browser. The URL is passed as a single argument
+ * without a shell, since it may come from a remote OAuth server.
+ */
+function openBrowser(url: string): void {
+	let parsed: URL;
+	try {
+		parsed = new URL(url);
+	} catch {
+		return;
+	}
+	if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return;
+
+	const [command, args]: [string, string[]] =
+		process.platform === "darwin"
+			? ["open", [parsed.href]]
+			: process.platform === "win32"
+				? ["rundll32", ["url.dll,FileProtocolHandler", parsed.href]]
+				: ["xdg-open", [parsed.href]];
+	try {
+		const child = spawn(command, args, { stdio: "ignore", detached: true, shell: false });
+		child.on("error", () => {});
+		child.unref();
+	} catch {
+		// Opening the browser is best effort; the URL is shown in the dialog.
+	}
+}
 
 /**
  * Login dialog component - replaces editor during OAuth login flow
@@ -86,7 +118,10 @@ export class LoginDialogComponent extends Container implements Focusable {
 	/**
 	 * Called by onAuth callback - show URL and optional instructions
 	 */
-	showAuth(url: string, instructions?: string): void {
+	showAuth(rawUrl: string, rawInstructions?: string): void {
+		const url = stripControlChars(rawUrl);
+		const instructions = rawInstructions === undefined ? undefined : stripControlChars(rawInstructions);
+
 		this.contentContainer.clear();
 		this.contentContainer.addChild(new Spacer(1));
 		const linkedUrl = `\x1b]8;;${url}\x07${url}\x1b]8;;\x07`;
@@ -101,9 +136,7 @@ export class LoginDialogComponent extends Container implements Focusable {
 			this.contentContainer.addChild(new Text(theme.fg("warning", instructions), 1, 0));
 		}
 
-		// Try to open browser
-		const openCmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-		exec(`${openCmd} "${url}"`);
+		openBrowser(url);
 
 		this.tui.requestRender();
 	}
