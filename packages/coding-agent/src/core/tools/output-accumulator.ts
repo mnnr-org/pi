@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createWriteStream, type WriteStream } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createPrivateTempPath, PRIVATE_FILE_STREAM_OPTIONS } from "../../utils/private-temp.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type TruncationResult, truncateTail } from "./truncate.ts";
 
 export interface OutputAccumulatorOptions {
@@ -18,7 +17,7 @@ export interface OutputSnapshot {
 
 function defaultTempFilePath(prefix: string): string {
 	const id = randomBytes(8).toString("hex");
-	return join(tmpdir(), `${prefix}-${id}.log`);
+	return createPrivateTempPath(prefix, `${prefix}-${id}.log`);
 }
 
 function byteLength(text: string): number {
@@ -213,7 +212,7 @@ export class OutputAccumulator {
 			return;
 		}
 		this.tempFilePath = defaultTempFilePath(this.tempFilePrefix);
-		this.tempFileStream = createWriteStream(this.tempFilePath);
+		this.tempFileStream = createWriteStream(this.tempFilePath, PRIVATE_FILE_STREAM_OPTIONS);
 		for (const chunk of this.rawChunks) {
 			this.tempFileStream.write(chunk);
 		}

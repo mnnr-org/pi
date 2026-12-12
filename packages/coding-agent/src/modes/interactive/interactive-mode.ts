@@ -90,6 +90,7 @@ import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipb
 import { parseGitUrl } from "../../utils/git.ts";
 import { getCwdRelativePath } from "../../utils/paths.ts";
 import { getPiUserAgent } from "../../utils/pi-user-agent.ts";
+import { createPrivateTempPath, PRIVATE_FILE_WRITE_OPTIONS, removePrivateTempPath } from "../../utils/private-temp.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
@@ -2447,11 +2448,10 @@ export class InteractiveMode {
 			}
 
 			// Write to temp file
-			const tmpDir = os.tmpdir();
 			const ext = extensionForImageMimeType(image.mimeType) ?? "png";
 			const fileName = `pi-clipboard-${crypto.randomUUID()}.${ext}`;
-			const filePath = path.join(tmpDir, fileName);
-			fs.writeFileSync(filePath, Buffer.from(image.bytes));
+			const filePath = createPrivateTempPath("pi-clipboard", fileName);
+			fs.writeFileSync(filePath, Buffer.from(image.bytes), PRIVATE_FILE_WRITE_OPTIONS);
 
 			// Insert file path directly
 			this.editor.insertTextAtCursor?.(filePath);
@@ -3518,11 +3518,11 @@ export class InteractiveMode {
 		}
 
 		const currentText = this.editor.getExpandedText?.() ?? this.editor.getText();
-		const tmpFile = path.join(os.tmpdir(), `pi-editor-${Date.now()}.pi.md`);
+		const tmpFile = createPrivateTempPath("pi-editor", "pi-editor.pi.md");
 
 		try {
 			// Write current content to temp file
-			fs.writeFileSync(tmpFile, currentText, "utf-8");
+			fs.writeFileSync(tmpFile, currentText, { ...PRIVATE_FILE_WRITE_OPTIONS, encoding: "utf-8" });
 
 			// Stop TUI to release terminal
 			this.ui.stop();
@@ -3551,12 +3551,7 @@ export class InteractiveMode {
 			}
 			// On non-zero exit, keep original text (no action needed)
 		} finally {
-			// Clean up temp file
-			try {
-				fs.unlinkSync(tmpFile);
-			} catch {
-				// Ignore cleanup errors
-			}
+			removePrivateTempPath(tmpFile);
 
 			// Restart TUI
 			this.ui.start();
@@ -5051,10 +5046,13 @@ export class InteractiveMode {
 		}
 
 		// Export to a temp file
-		const tmpFile = path.join(os.tmpdir(), "session.html");
+		const tmpFile = createPrivateTempPath("pi-share", "session.html");
 		try {
+			// Create the file owner-only first; the export then overwrites it in place
+			fs.writeFileSync(tmpFile, "", PRIVATE_FILE_WRITE_OPTIONS);
 			await this.session.exportToHtml(tmpFile);
 		} catch (error: unknown) {
+			removePrivateTempPath(tmpFile);
 			this.showError(`Failed to export session: ${error instanceof Error ? error.message : "Unknown error"}`);
 			return;
 		}
@@ -5071,11 +5069,7 @@ export class InteractiveMode {
 			this.editorContainer.clear();
 			this.editorContainer.addChild(this.editor);
 			this.ui.setFocus(this.editor);
-			try {
-				fs.unlinkSync(tmpFile);
-			} catch {
-				// Ignore cleanup errors
-			}
+			removePrivateTempPath(tmpFile);
 		};
 
 		// Create a secret gist asynchronously
