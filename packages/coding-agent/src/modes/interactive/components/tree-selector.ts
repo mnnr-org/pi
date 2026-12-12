@@ -5,6 +5,7 @@ import {
 	getKeybindings,
 	Input,
 	Spacer,
+	stripControlCharacters,
 	Text,
 	TruncatedText,
 	truncateToWidth,
@@ -702,7 +703,7 @@ class TreeList implements Component {
 		const entry = node.entry;
 		let result: string;
 
-		const normalize = (s: string) => s.replace(/[\n\t]/g, " ").trim();
+		const normalize = (s: string) => stripControlCharacters(s.replace(/[\n\t]/g, " ")).trim();
 
 		switch (entry.type) {
 			case "message": {

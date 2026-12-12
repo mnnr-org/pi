@@ -1,4 +1,12 @@
-import { type Component, Container, getKeybindings, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import {
+	type Component,
+	Container,
+	getKeybindings,
+	Spacer,
+	stripControlCharacters,
+	Text,
+	truncateToWidth,
+} from "@earendil-works/pi-tui";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 
@@ -51,7 +59,7 @@ class UserMessageList implements Component {
 			const isSelected = i === this.selectedIndex;
 
 			// Normalize message to single line
-			const normalizedMessage = message.text.replace(/\n/g, " ").trim();
+			const normalizedMessage = stripControlCharacters(message.text.replace(/\n/g, " ")).trim();
 
 			// First line: cursor + message
 			const cursor = isSelected ? theme.fg("accent", "› ") : "  ";

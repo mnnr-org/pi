@@ -6,6 +6,10 @@
 
 - Replaced the optional `koffi` dependency for Windows VT input with a tiny vendored native helper, reducing install size while preserving Shift+Tab handling ([#4480](https://github.com/earendil-works/pi/issues/4480)).
 
+### Fixed
+
+- Fixed `Markdown` forwarding control characters and escape sequences from rendered text and link URLs to the terminal; OSC 8 hyperlinks are now only emitted for http, https, and mailto URLs, and `hyperlink()` refuses URLs containing control characters.
+
 ## [0.75.4] - 2026-05-20
 
 ### Changed

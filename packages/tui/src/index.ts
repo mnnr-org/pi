@@ -103,4 +103,4 @@ export {
 	TUI,
 } from "./tui.ts";
 // Utilities
-export { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
+export { stripControlCharacters, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "./utils.ts";
