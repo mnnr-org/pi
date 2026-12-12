@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
 import { spawn, spawnSync } from "child_process";
 import { getBinDir } from "../config.ts";
+import { stripAnsi } from "./ansi.ts";
 
 export interface ShellConfig {
 	shell: string;
@@ -155,12 +156,23 @@ export function sanitizeBinaryOutput(str: string): string {
 			// Filter out control characters (0x00-0x1F, except 0x09, 0x0a, 0x0x0d)
 			if (code <= 0x1f) return false;
 
+			// Filter out DEL and C1 control characters, which some terminals treat as CSI/OSC/DCS introducers
+			if (code >= 0x7f && code <= 0x9f) return false;
+
 			// Filter out Unicode format characters
 			if (code >= 0xfff9 && code <= 0xfffb) return false;
 
 			return true;
 		})
 		.join("");
+}
+
+/**
+ * Remove terminal escape sequences and control characters from untrusted text
+ * (tool output, model output) before it is written to a terminal.
+ */
+export function sanitizeTerminalText(text: string): string {
+	return sanitizeBinaryOutput(stripAnsi(text)).replace(/\r/g, "");
 }
 
 /**
