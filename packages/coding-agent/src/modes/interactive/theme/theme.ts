@@ -958,31 +958,75 @@ function ansi256ToHex(index: number): string {
 	return `#${grayHex}${grayHex}${grayHex}`;
 }
 
+export interface ThemeExportColors {
+	pageBg?: string;
+	cardBg?: string;
+	infoBg?: string;
+}
+
+const CSS_HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const CSS_RGB_COLOR = /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/;
+
 /**
- * Get resolved theme colors as CSS-compatible hex strings.
- * Used by HTML export to generate CSS custom properties.
+ * Resolve a theme color value to a string that is safe to substitute into the
+ * HTML export's <style> block. Returns "" for the default terminal color and
+ * undefined for anything that is not a hex color, rgb() color, 256-color index,
+ * or variable reference resolving to one of those.
  */
-export function getResolvedThemeColors(themeName?: string): Record<string, string> {
-	const name = themeName ?? currentThemeName ?? getDefaultTheme();
-	const isLight = name === "light";
-	const themeJson = loadThemeJson(name);
-	const resolved = resolveThemeColors(themeJson.colors, themeJson.vars);
-
-	// Default text color for empty values (terminal uses default fg color)
-	const defaultText = isLight ? "#000000" : "#e5e5e7";
-
-	const cssColors: Record<string, string> = {};
-	for (const [key, value] of Object.entries(resolved)) {
-		if (typeof value === "number") {
-			cssColors[key] = ansi256ToHex(value);
-		} else if (value === "") {
-			// Empty means default terminal color - use sensible fallback for HTML
-			cssColors[key] = defaultText;
-		} else {
-			cssColors[key] = value;
-		}
+function resolveCssColor(
+	value: ColorValue,
+	vars: Record<string, ColorValue>,
+	visited = new Set<string>(),
+): string | undefined {
+	if (typeof value === "number") {
+		const hex = ansi256ToHex(value);
+		return CSS_HEX_COLOR.test(hex) ? hex : undefined;
 	}
-	return cssColors;
+	if (value === "" || CSS_HEX_COLOR.test(value) || CSS_RGB_COLOR.test(value)) {
+		return value;
+	}
+	if (visited.has(value) || !Object.hasOwn(vars, value)) {
+		return undefined;
+	}
+	visited.add(value);
+	return resolveCssColor(vars[value], vars, visited);
+}
+
+function getThemeJsonExportColors(themeJson: ThemeJson): ThemeExportColors {
+	const exportSection = themeJson.export;
+	if (!exportSection) return {};
+	const vars = themeJson.vars ?? {};
+	const resolve = (value: ColorValue | undefined): string | undefined =>
+		value === undefined ? undefined : resolveCssColor(value, vars) || undefined;
+	return {
+		pageBg: resolve(exportSection.pageBg),
+		cardBg: resolve(exportSection.cardBg),
+		infoBg: resolve(exportSection.infoBg),
+	};
+}
+
+/**
+ * Get theme colors for HTML export from a single read of the theme file.
+ * `colors` holds every palette color as a CSS color (used for CSS custom
+ * properties); `exportColors` holds the explicit export colors, if set.
+ * Values that are not valid CSS colors are never returned.
+ */
+export function getThemeExportCss(themeName?: string): {
+	colors: Record<string, string>;
+	exportColors: ThemeExportColors;
+} {
+	const name = themeName ?? currentThemeName ?? getDefaultTheme();
+	const themeJson = loadThemeJson(name);
+	const vars = themeJson.vars ?? {};
+
+	// Default text color for empty or unusable values (terminal uses default fg color)
+	const defaultText = name === "light" ? "#000000" : "#e5e5e7";
+
+	const colors: Record<string, string> = {};
+	for (const [key, value] of Object.entries(themeJson.colors)) {
+		colors[key] = resolveCssColor(value, vars) || defaultText;
+	}
+	return { colors, exportColors: getThemeJsonExportColors(themeJson) };
 }
 
 /**
@@ -997,31 +1041,10 @@ export function isLightTheme(themeName?: string): boolean {
  * Get explicit export colors from theme JSON, if specified.
  * Returns undefined for each color that isn't explicitly set.
  */
-export function getThemeExportColors(themeName?: string): {
-	pageBg?: string;
-	cardBg?: string;
-	infoBg?: string;
-} {
+export function getThemeExportColors(themeName?: string): ThemeExportColors {
 	const name = themeName ?? currentThemeName ?? getDefaultTheme();
 	try {
-		const themeJson = loadThemeJson(name);
-		const exportSection = themeJson.export;
-		if (!exportSection) return {};
-
-		const vars = themeJson.vars ?? {};
-		const resolve = (value: ColorValue | undefined): string | undefined => {
-			if (value === undefined) return undefined;
-			const resolved = resolveVarRefs(value, vars);
-			if (typeof resolved === "number") return ansi256ToHex(resolved);
-			if (resolved === "") return undefined;
-			return resolved;
-		};
-
-		return {
-			pageBg: resolve(exportSection.pageBg),
-			cardBg: resolve(exportSection.cardBg),
-			infoBg: resolve(exportSection.infoBg),
-		};
+		return getThemeJsonExportColors(loadThemeJson(name));
 	} catch {
 		return {};
 	}

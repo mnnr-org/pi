@@ -2,7 +2,7 @@ import type { AgentState } from "@earendil-works/pi-agent-core";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { basename, join } from "path";
 import { APP_NAME, getExportTemplateDir } from "../../config.ts";
-import { getResolvedThemeColors, getThemeExportColors } from "../../modes/interactive/theme/theme.ts";
+import { getThemeExportCss } from "../../modes/interactive/theme/theme.ts";
 import type { ToolDefinition } from "../extensions/types.ts";
 import type { SessionEntry } from "../session-manager.ts";
 import { SessionManager } from "../session-manager.ts";
@@ -107,21 +107,18 @@ function deriveExportColors(baseColor: string): { pageBg: string; cardBg: string
 /**
  * Generate CSS custom property declarations from theme colors.
  */
-function generateThemeVars(themeName?: string): string {
-	const colors = getResolvedThemeColors(themeName);
+function generateThemeVars(
+	colors: Record<string, string>,
+	exportBg: { pageBg: string; cardBg: string; infoBg: string },
+): string {
 	const lines: string[] = [];
 	for (const [key, value] of Object.entries(colors)) {
 		lines.push(`--${key}: ${value};`);
 	}
 
-	// Use explicit theme export colors if available, otherwise derive from userMessageBg
-	const themeExport = getThemeExportColors(themeName);
-	const userMessageBg = colors.userMessageBg || "#343541";
-	const derivedColors = deriveExportColors(userMessageBg);
-
-	lines.push(`--exportPageBg: ${themeExport.pageBg ?? derivedColors.pageBg};`);
-	lines.push(`--exportCardBg: ${themeExport.cardBg ?? derivedColors.cardBg};`);
-	lines.push(`--exportInfoBg: ${themeExport.infoBg ?? derivedColors.infoBg};`);
+	lines.push(`--exportPageBg: ${exportBg.pageBg};`);
+	lines.push(`--exportCardBg: ${exportBg.cardBg};`);
+	lines.push(`--exportInfoBg: ${exportBg.infoBg};`);
 
 	return lines.join("\n      ");
 }
@@ -147,13 +144,14 @@ function generateHtml(sessionData: SessionData, themeName?: string): string {
 	const markedJs = readFileSync(join(templateDir, "vendor", "marked.min.js"), "utf-8");
 	const hljsJs = readFileSync(join(templateDir, "vendor", "highlight.min.js"), "utf-8");
 
-	const themeVars = generateThemeVars(themeName);
-	const colors = getResolvedThemeColors(themeName);
-	const themeExport = getThemeExportColors(themeName);
+	// Read the theme once so every substituted color comes from the same validated object
+	const { colors, exportColors } = getThemeExportCss(themeName);
+	// Use explicit theme export colors if available, otherwise derive from userMessageBg
 	const derivedExportColors = deriveExportColors(colors.userMessageBg || "#343541");
-	const bodyBg = themeExport.pageBg ?? derivedExportColors.pageBg;
-	const containerBg = themeExport.cardBg ?? derivedExportColors.cardBg;
-	const infoBg = themeExport.infoBg ?? derivedExportColors.infoBg;
+	const bodyBg = exportColors.pageBg ?? derivedExportColors.pageBg;
+	const containerBg = exportColors.cardBg ?? derivedExportColors.cardBg;
+	const infoBg = exportColors.infoBg ?? derivedExportColors.infoBg;
+	const themeVars = generateThemeVars(colors, { pageBg: bodyBg, cardBg: containerBg, infoBg });
 
 	// Base64 encode session data to avoid escaping issues
 	const sessionDataBase64 = Buffer.from(JSON.stringify(sessionData)).toString("base64");
