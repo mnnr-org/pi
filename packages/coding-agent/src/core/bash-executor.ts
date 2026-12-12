@@ -8,9 +8,8 @@
 
 import { randomBytes } from "node:crypto";
 import { createWriteStream, type WriteStream } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { stripAnsi } from "../utils/ansi.ts";
+import { createPrivateTempPath, PRIVATE_FILE_STREAM_OPTIONS } from "../utils/private-temp.ts";
 import { sanitizeBinaryOutput } from "../utils/shell.ts";
 import type { BashOperations } from "./tools/bash.ts";
 import { DEFAULT_MAX_BYTES, truncateTail } from "./tools/truncate.ts";
@@ -66,8 +65,8 @@ export async function executeBashWithOperations(
 			return;
 		}
 		const id = randomBytes(8).toString("hex");
-		tempFilePath = join(tmpdir(), `pi-bash-${id}.log`);
-		tempFileStream = createWriteStream(tempFilePath);
+		tempFilePath = createPrivateTempPath("pi-bash", `pi-bash-${id}.log`);
+		tempFileStream = createWriteStream(tempFilePath, PRIVATE_FILE_STREAM_OPTIONS);
 		for (const chunk of outputChunks) {
 			tempFileStream.write(chunk);
 		}

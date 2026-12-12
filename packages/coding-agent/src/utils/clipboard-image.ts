@@ -1,11 +1,10 @@
 import { spawnSync } from "child_process";
 import { randomUUID } from "crypto";
-import { readFileSync, unlinkSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { readFileSync } from "fs";
 
 import { clipboard } from "./clipboard-native.ts";
 import { loadPhoton } from "./photon.ts";
+import { createPrivateTempPath, removePrivateTempPath } from "./private-temp.ts";
 
 export type ClipboardImage = {
 	bytes: Uint8Array;
@@ -159,7 +158,7 @@ function isWSL(env: NodeJS.ProcessEnv = process.env): boolean {
  * directly, so we use it as a fallback.
  */
 function readClipboardImageViaPowerShell(): ClipboardImage | null {
-	const tmpFile = join(tmpdir(), `pi-wsl-clip-${randomUUID()}.png`);
+	const tmpFile = createPrivateTempPath("pi-wsl-clip", `pi-wsl-clip-${randomUUID()}.png`);
 
 	try {
 		const winPathResult = runCommand("wslpath", ["-w", tmpFile], { timeoutMs: DEFAULT_LIST_TIMEOUT_MS });
@@ -202,11 +201,7 @@ function readClipboardImageViaPowerShell(): ClipboardImage | null {
 	} catch {
 		return null;
 	} finally {
-		try {
-			unlinkSync(tmpFile);
-		} catch {
-			// Ignore cleanup errors.
-		}
+		removePrivateTempPath(tmpFile);
 	}
 }
 
