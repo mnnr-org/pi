@@ -3,10 +3,11 @@
  */
 
 import chalk from "chalk";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { CONFIG_DIR_NAME, getAgentDir, getBinDir } from "./config.ts";
 import { migrateKeybindingsConfig } from "./core/keybindings.ts";
+import { getDefaultSessionDir } from "./core/session-manager.ts";
 
 const MIGRATION_GUIDE_URL =
 	"https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/CHANGELOG.md#extensions-migration";
@@ -108,14 +109,7 @@ export function migrateSessionsFromAgentRoot(): void {
 
 			const cwd: string = header.cwd;
 
-			// Compute the correct session directory (same encoding as session-manager.ts)
-			const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-			const correctDir = join(agentDir, "sessions", safePath);
-
-			// Create directory if needed
-			if (!existsSync(correctDir)) {
-				mkdirSync(correctDir, { recursive: true });
-			}
+			const correctDir = getDefaultSessionDir(cwd, agentDir);
 
 			// Move the file
 			const fileName = file.split("/").pop() || file.split("\\").pop();
@@ -123,6 +117,7 @@ export function migrateSessionsFromAgentRoot(): void {
 
 			if (existsSync(newPath)) continue; // Skip if target exists
 
+			chmodSync(file, 0o600);
 			renameSync(file, newPath);
 		} catch {
 			// Skip files that can't be migrated

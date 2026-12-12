@@ -2,9 +2,10 @@ import { type AgentMessage, uuidv7 } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
 import { randomUUID } from "crypto";
 import {
-	appendFileSync,
+	chmodSync,
 	closeSync,
 	existsSync,
+	fchmodSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
@@ -426,18 +427,63 @@ export function buildSessionContext(
  */
 export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultAgentDir()): string {
 	const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-	const sessionDir = join(agentDir, "sessions", safePath);
-	if (!existsSync(sessionDir)) {
-		mkdirSync(sessionDir, { recursive: true });
+	const sessionsRoot = join(agentDir, "sessions");
+	const sessionDir = join(sessionsRoot, safePath);
+	createPrivateDir(sessionDir);
+	for (const dir of [agentDir, sessionsRoot, sessionDir]) {
+		chmodSync(dir, PRIVATE_DIR_MODE);
 	}
 	return sessionDir;
+}
+
+const PRIVATE_DIR_MODE = 0o700;
+const PRIVATE_FILE_MODE = 0o600;
+
+/** Create a directory, and any missing parents, accessible only by the current user. */
+export function createPrivateDir(dir: string): void {
+	mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
+}
+
+function restrictToOwner(fd: number): void {
+	try {
+		fchmodSync(fd, PRIVATE_FILE_MODE);
+	} catch (error) {
+		// A file owned by another account cannot be chmodded; its owner controls its exposure.
+		if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+	}
+}
+
+/**
+ * Write a file readable only by the current user. New files are created with mode 0600 and
+ * existing files are tightened through the same descriptor before any content is written.
+ */
+export function writePrivateFile(path: string, content: string | Uint8Array, flag: "w" | "a"): void {
+	const fd = openSync(path, flag, PRIVATE_FILE_MODE);
+	try {
+		restrictToOwner(fd);
+		writeFileSync(fd, content);
+	} finally {
+		closeSync(fd);
+	}
+}
+
+function readPrivateFile(path: string): string {
+	const fd = openSync(path, "r");
+	try {
+		restrictToOwner(fd);
+		return readFileSync(fd, "utf8");
+	} finally {
+		closeSync(fd);
+	}
 }
 
 /** Exported for testing */
 export function loadEntriesFromFile(filePath: string): FileEntry[] {
 	if (!existsSync(filePath)) return [];
+	return parseEntries(readFileSync(filePath, "utf8"));
+}
 
-	const content = readFileSync(filePath, "utf8");
+function parseEntries(content: string): FileEntry[] {
 	const entries: FileEntry[] = [];
 	const lines = content.trim().split("\n");
 
@@ -721,7 +767,7 @@ export class SessionManager {
 		this.sessionDir = sessionDir;
 		this.persist = persist;
 		if (persist && sessionDir && !existsSync(sessionDir)) {
-			mkdirSync(sessionDir, { recursive: true });
+			createPrivateDir(sessionDir);
 		}
 
 		if (sessionFile) {
@@ -735,7 +781,7 @@ export class SessionManager {
 	setSessionFile(sessionFile: string): void {
 		this.sessionFile = resolve(sessionFile);
 		if (existsSync(this.sessionFile)) {
-			this.fileEntries = loadEntriesFromFile(this.sessionFile);
+			this.fileEntries = parseEntries(readPrivateFile(this.sessionFile));
 
 			// If file was empty or corrupted (no valid header), truncate and start fresh
 			// to avoid appending messages without a session header (which breaks the session)
@@ -812,7 +858,7 @@ export class SessionManager {
 	private _rewriteFile(): void {
 		if (!this.persist || !this.sessionFile) return;
 		const content = `${this.fileEntries.map((e) => JSON.stringify(e)).join("\n")}\n`;
-		writeFileSync(this.sessionFile, content);
+		writePrivateFile(this.sessionFile, content, "w");
 	}
 
 	isPersisted(): boolean {
@@ -846,12 +892,10 @@ export class SessionManager {
 		}
 
 		if (!this.flushed) {
-			for (const e of this.fileEntries) {
-				appendFileSync(this.sessionFile, `${JSON.stringify(e)}\n`);
-			}
+			writePrivateFile(this.sessionFile, this.fileEntries.map((e) => `${JSON.stringify(e)}\n`).join(""), "a");
 			this.flushed = true;
 		} else {
-			appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\n`);
+			writePrivateFile(this.sessionFile, `${JSON.stringify(entry)}\n`, "a");
 		}
 	}
 
@@ -1363,7 +1407,7 @@ export class SessionManager {
 
 		const dir = sessionDir ?? getDefaultSessionDir(targetCwd);
 		if (!existsSync(dir)) {
-			mkdirSync(dir, { recursive: true });
+			createPrivateDir(dir);
 		}
 
 		// Create new session file with new ID but forked content
@@ -1381,14 +1425,11 @@ export class SessionManager {
 			cwd: targetCwd,
 			parentSession: sourcePath,
 		};
-		appendFileSync(newSessionFile, `${JSON.stringify(newHeader)}\n`);
-
 		// Copy all non-header entries from source
-		for (const entry of sourceEntries) {
-			if (entry.type !== "session") {
-				appendFileSync(newSessionFile, `${JSON.stringify(entry)}\n`);
-			}
-		}
+		const lines = [newHeader, ...sourceEntries.filter((entry) => entry.type !== "session")].map(
+			(entry) => `${JSON.stringify(entry)}\n`,
+		);
+		writePrivateFile(newSessionFile, lines.join(""), "a");
 
 		return new SessionManager(targetCwd, dir, newSessionFile, true);
 	}
