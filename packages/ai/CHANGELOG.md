@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed GitHub Copilot login accepting a device-flow `verification_uri` that is not https on the requested GitHub host, or a `user_code` with unexpected characters.
+
 ## [0.75.4] - 2026-05-20
 
 ### Changed
