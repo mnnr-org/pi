@@ -1,7 +1,7 @@
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 
 function getEnv(): NodeJS.ProcessEnv {
 	if (process.platform !== "linux" || Object.keys(process.env).length > 0) {
@@ -1277,6 +1277,9 @@ export class DefaultPackageManager implements PackageManager {
 	}
 
 	private async installParsedSource(parsed: ParsedSource, scope: SourceScope): Promise<void> {
+		if (scope === "temporary") {
+			this.ensureTemporaryRoot();
+		}
 		if (parsed.type === "npm") {
 			await this.installNpm(parsed, scope, scope === "temporary");
 			return;
@@ -1928,12 +1931,25 @@ export class DefaultPackageManager implements PackageManager {
 		return join(this.agentDir, "git");
 	}
 
+	// One-shot installs are executed as code, so they must live in a directory only this user can write.
+	// A shared location such as os.tmpdir() lets other local accounts pre-create the predictable path.
+	private getTemporaryRoot(): string {
+		return join(this.agentDir, "tmp", "extensions");
+	}
+
+	private ensureTemporaryRoot(): void {
+		const parent = dirname(this.getTemporaryRoot());
+		mkdirSync(parent, { recursive: true, mode: 0o700 });
+		chmodSync(parent, 0o700);
+		mkdirSync(this.getTemporaryRoot(), { recursive: true, mode: 0o700 });
+	}
+
 	private getTemporaryDir(prefix: string, suffix?: string): string {
 		const hash = createHash("sha256")
 			.update(`${prefix}-${suffix ?? ""}`)
 			.digest("hex")
 			.slice(0, 8);
-		return join(tmpdir(), "pi-extensions", prefix, hash, suffix ?? "");
+		return join(this.getTemporaryRoot(), prefix, hash, suffix ?? "");
 	}
 
 	private getBaseDirForScope(scope: SourceScope): string {
