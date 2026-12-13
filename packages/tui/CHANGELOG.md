@@ -6,6 +6,14 @@
 
 - Replaced the optional `koffi` dependency for Windows VT input with a tiny vendored native helper, reducing install size while preserving Shift+Tab handling ([#4480](https://github.com/earendil-works/pi/issues/4480)).
 
+### Added
+
+- Added `stripControlCharacters()` for removing C0/C1 control characters from untrusted text before it is written to the terminal.
+
+### Fixed
+
+- Fixed `ProcessTerminal.setTitle()` to strip control characters so a title cannot terminate the OSC sequence and inject further escape sequences.
+
 ## [0.75.4] - 2026-05-20
 
 ### Changed

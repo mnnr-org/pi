@@ -269,6 +269,16 @@ export function normalizeTerminalOutput(str: string): string {
 	return str.replace(THAI_LAO_AM_GLOBAL_REGEX, (char) => (char === "\u0e33" ? "\u0e4d\u0e32" : "\u0ecd\u0eb2"));
 }
 
+const CONTROL_CHARACTERS_REGEX = /[\x00-\x1f\x7f-\x9f]/g;
+
+/**
+ * Replace C0 controls, DEL, and C1 controls (including ESC and BEL) so untrusted text
+ * such as file paths or session names cannot start or terminate terminal escape sequences.
+ */
+export function stripControlCharacters(str: string, replacement = ""): string {
+	return str.replace(CONTROL_CHARACTERS_REGEX, replacement);
+}
+
 /**
  * Extract ANSI escape sequences from a string at the given position.
  */
