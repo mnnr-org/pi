@@ -31,6 +31,7 @@ import { CONFIG_DIR_NAME } from "../config.ts";
 import { spawnProcess, spawnProcessSync } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, markPathIgnoredByCloudSync } from "../utils/paths.ts";
+import { isTrustedDirectory } from "../utils/trusted-paths.ts";
 import { isStdoutTakenOver } from "./output-guard.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 
@@ -426,7 +427,9 @@ function collectAncestorAgentsSkillDirs(startDir: string): string[] {
 
 	let dir = resolvedStartDir;
 	while (true) {
-		skillDirs.push(join(dir, ".agents", "skills"));
+		if (isTrustedDirectory(dir)) {
+			skillDirs.push(join(dir, ".agents", "skills"));
+		}
 		if (gitRepoRoot && dir === gitRepoRoot) {
 			break;
 		}
