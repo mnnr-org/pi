@@ -1206,6 +1206,9 @@ export class DefaultPackageManager implements PackageManager {
 					return false;
 				}
 				if (!onMissing) {
+					// Project packages come from the opened repository; installing one can run its code
+					// (e.g. npm 10 still runs `prepare` for directory and git deps under --ignore-scripts).
+					if (scope === "project") return false;
 					await this.installParsedSource(parsed, scope);
 					return true;
 				}
@@ -1675,15 +1678,19 @@ export class DefaultPackageManager implements PackageManager {
 
 	private async runNpmCommand(args: string[], options?: { cwd?: string }): Promise<void> {
 		const npmCommand = this.getNpmCommand();
-		await this.runCommand(npmCommand.command, [...npmCommand.args, ...args], options);
+		// Nested npm processes (e.g. git dependency preparation) inherit this even when they drop CLI flags.
+		await this.runCommand(npmCommand.command, [...npmCommand.args, ...args], {
+			...options,
+			env: { npm_config_ignore_scripts: "true" },
+		});
 	}
 
 	private getGitDependencyInstallArgs(): string[] {
 		const configuredCommand = this.settingsManager.getNpmCommand();
 		if (configuredCommand && configuredCommand.length > 0) {
-			return ["install"];
+			return ["install", "--ignore-scripts"];
 		}
-		return ["install", "--omit=dev"];
+		return ["install", "--omit=dev", "--ignore-scripts"];
 	}
 
 	private runNpmCommandSync(args: string[]): string {
@@ -1694,12 +1701,12 @@ export class DefaultPackageManager implements PackageManager {
 	private getNpmInstallArgs(specs: string[], installRoot: string): string[] {
 		const packageManagerName = this.getPackageManagerName();
 		if (packageManagerName === "bun") {
-			return ["install", ...specs, "--cwd", installRoot];
+			return ["install", ...specs, "--cwd", installRoot, "--ignore-scripts"];
 		}
 		if (packageManagerName === "pnpm") {
-			return ["install", ...specs, "--prefix", installRoot, "--config.strict-dep-builds=false"];
+			return ["install", ...specs, "--prefix", installRoot, "--config.strict-dep-builds=false", "--ignore-scripts"];
 		}
-		return ["install", ...specs, "--prefix", installRoot];
+		return ["install", ...specs, "--prefix", installRoot, "--ignore-scripts"];
 	}
 
 	private async installNpm(source: NpmSource, scope: SourceScope, temporary: boolean): Promise<void> {
@@ -2408,8 +2415,13 @@ export class DefaultPackageManager implements PackageManager {
 		};
 	}
 
-	private spawnCommand(command: string, args: string[], options?: { cwd?: string }): ChildProcess {
-		const env = getEnv();
+	private spawnCommand(
+		command: string,
+		args: string[],
+		options?: { cwd?: string; env?: Record<string, string> },
+	): ChildProcess {
+		const baseEnv = getEnv();
+		const env = options?.env ? { ...baseEnv, ...options.env } : baseEnv;
 		return spawnProcess(command, args, {
 			cwd: options?.cwd,
 			stdio: isStdoutTakenOver() ? ["ignore", 2, 2] : "inherit",
@@ -2475,7 +2487,11 @@ export class DefaultPackageManager implements PackageManager {
 		});
 	}
 
-	private runCommand(command: string, args: string[], options?: { cwd?: string }): Promise<void> {
+	private runCommand(
+		command: string,
+		args: string[],
+		options?: { cwd?: string; env?: Record<string, string> },
+	): Promise<void> {
 		return new Promise((resolvePromise, reject) => {
 			const child = this.spawnCommand(command, args, options);
 			child.on("error", reject);

@@ -798,7 +798,8 @@ export class SettingsManager {
 	}
 
 	getNpmCommand(): string[] | undefined {
-		return this.settings.npmCommand ? [...this.settings.npmCommand] : undefined;
+		// Project settings come from the opened repository and must not choose an executable.
+		return this.globalSettings.npmCommand ? [...this.globalSettings.npmCommand] : undefined;
 	}
 
 	setNpmCommand(command: string[] | undefined): void {
