@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setKittyProtocolActive } from "./keys.ts";
 import { StdinBuffer } from "./stdin-buffer.ts";
+import { stripControlCharacters } from "./utils.ts";
 
 const cjsRequire = createRequire(import.meta.url);
 
@@ -375,7 +376,7 @@ export class ProcessTerminal implements Terminal {
 
 	setTitle(title: string): void {
 		// OSC 0;title BEL - set terminal window title
-		process.stdout.write(`\x1b]0;${title}\x07`);
+		process.stdout.write(`\x1b]0;${stripControlCharacters(title)}\x07`);
 	}
 
 	setProgress(active: boolean): void {

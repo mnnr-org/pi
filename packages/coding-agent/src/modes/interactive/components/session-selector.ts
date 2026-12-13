@@ -9,6 +9,7 @@ import {
 	getKeybindings,
 	Input,
 	Spacer,
+	stripControlCharacters,
 	Text,
 	truncateToWidth,
 	visibleWidth,
@@ -445,17 +446,17 @@ class SessionList implements Component, Focusable {
 			// Session display text (name or first message)
 			const hasName = !!session.name;
 			const displayText = session.name ?? session.firstMessage;
-			const normalizedMessage = displayText.replace(/[\x00-\x1f\x7f]/g, " ").trim();
+			const normalizedMessage = stripControlCharacters(displayText, " ").trim();
 
 			// Right side: message count and age
 			const age = formatSessionDate(session.modified);
 			const msgCount = String(session.messageCount);
 			let rightPart = `${msgCount} ${age}`;
 			if (this.showCwd && session.cwd) {
-				rightPart = `${shortenPath(session.cwd)} ${rightPart}`;
+				rightPart = `${stripControlCharacters(shortenPath(session.cwd), "?")} ${rightPart}`;
 			}
 			if (this.showPath) {
-				rightPart = `${shortenPath(session.path)} ${rightPart}`;
+				rightPart = `${stripControlCharacters(shortenPath(session.path), "?")} ${rightPart}`;
 			}
 
 			// Cursor

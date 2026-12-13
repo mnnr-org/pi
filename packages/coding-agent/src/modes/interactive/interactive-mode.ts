@@ -42,6 +42,7 @@ import {
 	ProcessTerminal,
 	Spacer,
 	setKeybindings,
+	stripControlCharacters,
 	Text,
 	TruncatedText,
 	TUI,
@@ -5152,7 +5153,9 @@ export class InteractiveMode {
 			const currentName = this.sessionManager.getSessionName();
 			if (currentName) {
 				this.chatContainer.addChild(new Spacer(1));
-				this.chatContainer.addChild(new Text(theme.fg("dim", `Session name: ${currentName}`), 1, 0));
+				this.chatContainer.addChild(
+					new Text(theme.fg("dim", `Session name: ${stripControlCharacters(currentName, "?")}`), 1, 0),
+				);
 			} else {
 				this.showWarning("Usage: /name <name>");
 			}
@@ -5162,7 +5165,9 @@ export class InteractiveMode {
 
 		this.session.setSessionName(name);
 		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new Text(theme.fg("dim", `Session name set: ${name}`), 1, 0));
+		this.chatContainer.addChild(
+			new Text(theme.fg("dim", `Session name set: ${stripControlCharacters(name, "?")}`), 1, 0),
+		);
 		this.ui.requestRender();
 	}
 
@@ -5172,9 +5177,9 @@ export class InteractiveMode {
 
 		let info = `${theme.bold("Session Info")}\n\n`;
 		if (sessionName) {
-			info += `${theme.fg("dim", "Name:")} ${sessionName}\n`;
+			info += `${theme.fg("dim", "Name:")} ${stripControlCharacters(sessionName, "?")}\n`;
 		}
-		info += `${theme.fg("dim", "File:")} ${stats.sessionFile ?? "In-memory"}\n`;
+		info += `${theme.fg("dim", "File:")} ${stats.sessionFile ? stripControlCharacters(stats.sessionFile, "?") : "In-memory"}\n`;
 		info += `${theme.fg("dim", "ID:")} ${stats.sessionId}\n\n`;
 		info += `${theme.bold("Messages")}\n`;
 		info += `${theme.fg("dim", "User:")} ${stats.userMessages}\n`;
