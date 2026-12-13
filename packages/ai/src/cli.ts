@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { closeSync, existsSync, fchmodSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import { getOAuthProvider, getOAuthProviders } from "./utils/oauth/index.ts";
 import type { OAuthCredentials, OAuthProviderId } from "./utils/oauth/types.ts";
 
@@ -21,8 +22,23 @@ function loadAuth(): Record<string, { type: "oauth" } & OAuthCredentials> {
 	}
 }
 
+// Credentials go to a new 0600 inode that replaces AUTH_FILE via rename, so an existing
+// world-readable file (or a descriptor another user already holds on it) never sees them.
 function saveAuth(auth: Record<string, { type: "oauth" } & OAuthCredentials>): void {
-	writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2), "utf-8");
+	const tmpFile = `${AUTH_FILE}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+	const fd = openSync(tmpFile, "wx", 0o600);
+	try {
+		try {
+			fchmodSync(fd, 0o600);
+			writeFileSync(fd, JSON.stringify(auth, null, 2), "utf-8");
+		} finally {
+			closeSync(fd);
+		}
+		renameSync(tmpFile, AUTH_FILE);
+	} catch (error) {
+		rmSync(tmpFile, { force: true });
+		throw error;
+	}
 }
 
 async function login(providerId: OAuthProviderId): Promise<void> {

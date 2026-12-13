@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `pi-ai login` saving OAuth credentials to `auth.json` with the process umask; the file is now always replaced by a new `0600` file so other local users cannot read the tokens.
+
 ## [0.75.4] - 2026-05-20
 
 ### Changed
