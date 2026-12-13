@@ -14,6 +14,7 @@
 
 - Fixed final bash tool cards to avoid rendering duplicate full-output truncation paths ([#4819](https://github.com/earendil-works/pi/issues/4819)).
 - Fixed bash tool truncation line counts to ignore the trailing newline as an extra output line ([#4818](https://github.com/earendil-works/pi/issues/4818)).
+- Fixed `AGENTS.md`/`CLAUDE.md` context files and `.agents/skills` directories being loaded from directories or files that are world-writable or owned by another user (other than root), which let other local users inject instructions into the system prompt.
 
 ## [0.75.4] - 2026-05-20
 

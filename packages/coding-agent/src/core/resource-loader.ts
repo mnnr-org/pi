@@ -9,6 +9,7 @@ import type { ResourceDiagnostic } from "./diagnostics.ts";
 export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
 
 import { canonicalizePath, isLocalPath } from "../utils/paths.ts";
+import { isTrustedDirectory, readTrustedFile } from "../utils/trusted-paths.ts";
 import { createEventBus, type EventBus } from "./event-bus.ts";
 import { createExtensionRuntime, loadExtensionFromFactory, loadExtensions } from "./extensions/loader.ts";
 import type { Extension, ExtensionFactory, ExtensionRuntime, LoadExtensionsResult } from "./extensions/types.ts";
@@ -57,14 +58,25 @@ function resolvePromptInput(input: string | undefined, description: string): str
 
 function loadContextFileFromDir(dir: string): { path: string; content: string } | null {
 	const candidates = ["AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+	const trustedDir = isTrustedDirectory(dir);
 	for (const filename of candidates) {
 		const filePath = join(dir, filename);
 		if (existsSync(filePath)) {
+			if (!trustedDir) {
+				console.error(
+					chalk.yellow(`Warning: Ignoring ${filePath}: directory is writable by other users or not owned by you`),
+				);
+				return null;
+			}
 			try {
-				return {
-					path: filePath,
-					content: readFileSync(filePath, "utf-8"),
-				};
+				const content = readTrustedFile(filePath);
+				if (content === undefined) {
+					console.error(
+						chalk.yellow(`Warning: Ignoring ${filePath}: file is writable by other users or not owned by you`),
+					);
+					continue;
+				}
+				return { path: filePath, content };
 			} catch (error) {
 				console.error(chalk.yellow(`Warning: Could not read ${filePath}: ${error}`));
 			}
