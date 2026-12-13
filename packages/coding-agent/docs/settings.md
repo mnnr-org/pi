@@ -147,6 +147,8 @@ When a provider requests a retry delay longer than `retry.provider.maxRetryDelay
 | `shellCommandPrefix` | string | - | Prefix for every bash command (e.g., `"shopt -s expand_aliases"`) |
 | `npmCommand` | string[] | - | Command argv used for npm package lookup/install operations (e.g., `["mise", "exec", "node@20", "--", "npm"]`) |
 
+These settings choose which programs Pi runs, so they are only read from global settings (`~/.pi/agent/settings.json`). Values in a project's `.pi/settings.json` are ignored.
+
 ```json
 {
   "npmCommand": ["mise", "exec", "node@20", "--", "npm"]

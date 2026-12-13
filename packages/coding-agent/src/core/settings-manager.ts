@@ -118,7 +118,12 @@ export interface Settings {
 function deepMergeSettings(base: Settings, overrides: Settings): Settings {
 	const result: Settings = { ...base };
 
-	for (const key of Object.keys(overrides) as (keyof Settings)[]) {
+	for (const rawKey of Object.keys(overrides)) {
+		// Assigning these keys would replace the result's prototype and expose inherited settings.
+		if (rawKey === "__proto__" || rawKey === "constructor" || rawKey === "prototype") {
+			continue;
+		}
+		const key = rawKey as keyof Settings;
 		const overrideValue = overrides[key];
 		const baseValue = base[key];
 
@@ -143,6 +148,21 @@ function deepMergeSettings(base: Settings, overrides: Settings): Settings {
 	}
 
 	return result;
+}
+
+/**
+ * Settings that choose which program runs (or what runs before every bash command).
+ * A repository's .pi/settings.json is untrusted input, so these are honored only from
+ * global settings or programmatic overrides, never from project settings.
+ */
+const GLOBAL_ONLY_SETTINGS = ["shellPath", "shellCommandPrefix", "npmCommand"] as const satisfies (keyof Settings)[];
+
+function mergeProjectSettings(globalSettings: Settings, projectSettings: Settings): Settings {
+	const trustedProjectSettings: Settings = { ...projectSettings };
+	for (const key of GLOBAL_ONLY_SETTINGS) {
+		delete trustedProjectSettings[key];
+	}
+	return deepMergeSettings(globalSettings, trustedProjectSettings);
 }
 
 export type SettingsScope = "global" | "project";
@@ -268,7 +288,7 @@ export class SettingsManager {
 		this.globalSettingsLoadError = globalLoadError;
 		this.projectSettingsLoadError = projectLoadError;
 		this.errors = [...initialErrors];
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.settings = mergeProjectSettings(this.globalSettings, this.projectSettings);
 	}
 
 	/** Create a SettingsManager that loads from files */
@@ -427,7 +447,7 @@ export class SettingsManager {
 			this.recordError("project", projectLoad.error);
 		}
 
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.settings = mergeProjectSettings(this.globalSettings, this.projectSettings);
 	}
 
 	/** Apply additional overrides on top of current settings */
@@ -524,7 +544,7 @@ export class SettingsManager {
 	}
 
 	private save(): void {
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.settings = mergeProjectSettings(this.globalSettings, this.projectSettings);
 
 		if (this.globalSettingsLoadError) {
 			return;
@@ -541,7 +561,7 @@ export class SettingsManager {
 
 	private saveProjectSettings(settings: Settings): void {
 		this.projectSettings = structuredClone(settings);
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.settings = mergeProjectSettings(this.globalSettings, this.projectSettings);
 
 		if (this.projectSettingsLoadError) {
 			return;
