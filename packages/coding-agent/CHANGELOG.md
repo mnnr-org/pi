@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Fixed truncated bash output logs being readable by other local users; they are now created with mode 0600 in a private temp directory.
 - Fixed final bash tool cards to avoid rendering duplicate full-output truncation paths ([#4819](https://github.com/earendil-works/pi/issues/4819)).
 - Fixed bash tool truncation line counts to ignore the trailing newline as an extra output line ([#4818](https://github.com/earendil-works/pi/issues/4818)).
 

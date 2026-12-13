@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { createWriteStream, type WriteStream } from "node:fs";
+import { createWriteStream, mkdtempSync, type WriteStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, type TruncationResult, truncateTail } from "./truncate.ts";
@@ -16,9 +15,14 @@ export interface OutputSnapshot {
 	fullOutputPath?: string;
 }
 
-function defaultTempFilePath(prefix: string): string {
-	const id = randomBytes(8).toString("hex");
-	return join(tmpdir(), `${prefix}-${id}.log`);
+/**
+ * Creates a log file only the current user can read: a fresh 0700 directory
+ * from mkdtemp, and a file inside it created exclusively with mode 0600.
+ */
+export function createPrivateTempFile(prefix: string): { path: string; stream: WriteStream } {
+	const dir = mkdtempSync(join(tmpdir(), `${prefix}-`));
+	const path = join(dir, `${prefix}.log`);
+	return { path, stream: createWriteStream(path, { flags: "wx", mode: 0o600 }) };
 }
 
 function byteLength(text: string): number {
@@ -212,8 +216,9 @@ export class OutputAccumulator {
 		if (this.tempFilePath) {
 			return;
 		}
-		this.tempFilePath = defaultTempFilePath(this.tempFilePrefix);
-		this.tempFileStream = createWriteStream(this.tempFilePath);
+		const tempFile = createPrivateTempFile(this.tempFilePrefix);
+		this.tempFilePath = tempFile.path;
+		this.tempFileStream = tempFile.stream;
 		for (const chunk of this.rawChunks) {
 			this.tempFileStream.write(chunk);
 		}
