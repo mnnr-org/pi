@@ -41,7 +41,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
 	);
 
 	writeFileSync(
-		join(projectConfigDir, "settings.json"),
+		join(agentDir, "settings.json"),
 		JSON.stringify(
 			{
 				packages: ["npm:fake-package"],

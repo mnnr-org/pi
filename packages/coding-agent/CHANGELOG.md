@@ -9,6 +9,7 @@
 ### Changed
 
 - Changed the root development install documentation to use `npm install --ignore-scripts` ([#4868](https://github.com/earendil-works/pi/issues/4868)).
+- Changed startup to no longer install missing project packages from `.pi/settings.json`; install them explicitly with `pi install <source> -l`. Package installs now disable lifecycle scripts, and `npmCommand` is only read from user settings.
 
 ### Fixed
 
